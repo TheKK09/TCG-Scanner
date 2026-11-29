@@ -35,7 +35,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
 #dbg{font-size:12px;color:var(--mu);margin:6px 0}#dbg canvas{width:100%;border-radius:6px;display:block;margin-bottom:4px}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v6</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v7</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -110,7 +110,7 @@ const wk={};
 const ocr=async(c,l,mode)=>{const k=l+(mode||'');wk[k]=wk[k]||Tesseract.createWorker(l);const w=await wk[k];await w.setParameters(mode===1?{tessedit_pageseg_mode:'11',tessedit_char_whitelist:'0123456789/ ABCDEFGHIJKLMNOPQRSTUVWXYZ'}:{tessedit_pageseg_mode:mode===2?'11':'6'});return (await w.recognize(c)).data.text};
 const NUM=/(\d{1,3})\s*\/\s*(\d{2,3})/;
 const cut=(fy,fh,k=1)=>{const c=document.createElement('canvas');c.width=R.w*k;c.height=R.h*fh*k;c.getContext('2d').drawImage(v,R.x,R.y+R.h*fy,R.w,R.h*fh,0,0,c.width,c.height);return c};
-const enh=c=>{const x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height),a=d.data;for(let i=0;i<a.length;i+=4){const g=Math.max(0,Math.min(255,(.3*a[i]+.59*a[i+1]+.11*a[i+2]-110)*1.8+110));a[i]=a[i+1]=a[i+2]=g}x.putImageData(d,0,0);return c};
+const enh=(c,flip)=>{const x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height),a=d.data;let m=0;for(let i=0;i<a.length;i+=4)m+=.3*a[i]+.59*a[i+1]+.11*a[i+2];m/=a.length/4;const inv=(m<120)!==!!flip;for(let i=0;i<a.length;i+=4){let g=Math.max(0,Math.min(255,(.3*a[i]+.59*a[i+1]+.11*a[i+2]-m)*2.2+128));if(inv)g=255-g;a[i]=a[i+1]=a[i+2]=g}x.putImageData(d,0,0);return c};
 
 /* Ähnlichkeit Name <-> OCR-Text */
 const lev=(a,b)=>{const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]};
@@ -139,11 +139,12 @@ async function capture(){
  busy=true;state='done';msg('Erkenne … (beim ersten Mal dauert es etwas länger)');
  try{
   const fc=cut(0,1),bc=enh(cut(.86,.14,2));fc.style.width='45%';let bt=await ocr(bc,'eng',1);
-  let nm=lang==='ja'?'':await ocr(cut(0,.13),lang==='de'?'deu':'eng');
+  let nm=lang==='ja'?'':await ocr(cut(0,.13),lang==='de'?'deu':'eng');const top=nm;
   let m=bt.match(NUM);
+  if(!m){const t2=await ocr(enh(cut(.86,.14,2),true),'eng',1);bt+=' '+t2;m=bt.match(NUM)}
   if(!m){const ft=await ocr(fc,lang==='de'?'deu':'eng',2);bt+=' '+ft;nm+=' '+ft;m=bt.match(NUM)}
   let c=m?await find(+m[1],+m[2]):[];let viaNum=c.length>0;
-  if(!c.length){const w=(nm.match(/[\p{L}'’-]{4,}/gu)||[]).sort((a,b)=>b.length-a.length)[0];if(w){c=await byName(w,m?+m[1]:null);viaNum=!!m&&c.length>0&&c.every(x=>parseInt(x.localId,10)===+m[1])}}
+  if(!c.length){for(const w of [...new Set(top.match(/[\p{L}'’-]{4,}/gu)||[])].sort((a,b)=>b.length-a.length).slice(0,3)){try{c=await byName(w,m?+m[1]:null)}catch(e){c=[]}if(c.length){viaNum=!!m&&c.every(x=>parseInt(x.localId,10)===+m[1]);break}}}
   let sure=true;
   if(viaNum){const U=bt.toUpperCase();c.forEach(x=>x.sc=sim(x.name,nm)+(x.ab&&x.ab.length>1&&U.includes(x.ab.toUpperCase())?1:0));c.sort((a,b)=>b.sc-a.sc);sure=c.length===1||c[0].sc>=1.3||c[0].sc-c[1].sc>=.25}
   $('#dbg').replaceChildren(fc,bc,Object.assign(document.createElement('div'),{textContent:'Unten gelesen: ['+bt.trim().slice(0,60)+'] | Oben: ['+nm.trim().slice(0,60)+'] | Treffer: '+c.length}));
