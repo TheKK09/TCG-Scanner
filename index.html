@@ -36,7 +36,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
 #dbg{display:none}body.dbg #dbg{display:block}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v11</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v12</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -85,27 +85,37 @@ $('#go').onclick=async()=>{
  try{ac=ac||new AudioContext()}catch(e){}
  try{if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});await v.play();setRect();try{await navigator.wakeLock.request('screen')}catch(e){}}}
  catch(e){msg('Kamera nicht verfügbar: '+e.message);return}
- running=true;state='ready';$('#go').textContent='Pause';msg('Karte in den Rahmen legen.');
+ running=true;state='ready';bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;$('#go').textContent='Pause';msg('Unterlage leer lassen – lerne Hintergrund …');
 };
 
 /* Automatische Auslösung: Karte im Rahmen + ruhiges Bild */
 const sm=document.createElement('canvas');sm.width=48;sm.height=64;const sx=sm.getContext('2d',{willReadFrequently:true});
-let wait=0;
+let wait=0,bg=null,learn=0,acc=new Float32Array(3072),ref=null;
 function tick(){
  if(!running||busy||!R)return;
  sx.drawImage(v,R.x,R.y,R.w,R.h,0,0,48,64);
  const d=sx.getImageData(0,0,48,64).data,g=new Float32Array(3072);let m=0;
  for(let i=0;i<3072;i++){g[i]=.3*d[4*i]+.59*d[4*i+1]+.11*d[4*i+2];m+=g[i]}
- m/=3072;let sd=0,df=0;
- for(let i=0;i<3072;i++){g[i]-=m;sd+=g[i]*g[i];if(prev)df+=Math.abs(g[i]-prev[i])}
- sd=Math.sqrt(sd/3072);df=prev?df/3072:99;prev=g;
- if(sd<14){state='ready';still=0;wait=0;tmsg('Keine Karte erkannt (Kontrast '+sd.toFixed(0)+'). Karte füllt den Rahmen?');return}
- if(state!=='ready'){tmsg('Nächste Karte einlegen.');return}
+ m/=3072;let df=0;
+ for(let i=0;i<3072;i++){g[i]-=m;if(prev)df+=Math.abs(g[i]-prev[i])}
+ df=prev?df/3072:99;prev=g;
+ if(learn>0){
+  if(df>12){learn=8;acc.fill(0);tmsg('Unterlage leer lassen …');return}
+  for(let i=0;i<3072;i++)acc[i]+=g[i];
+  if(--learn===0){bg=acc.map(x=>x/8);tmsg('Bereit. Karte einlegen.')}
+  return;
+ }
+ let bd=0;for(let i=0;i<3072;i++)bd+=Math.abs(g[i]-bg[i]);bd/=3072;
+ if(bd<12){state='ready';still=0;wait=0;tmsg('Karte in den Rahmen legen. (Abweichung '+bd.toFixed(0)+')');return}
+ if(state==='done'&&ref){
+  let dr=0;for(let i=0;i<3072;i++)dr+=Math.abs(g[i]-ref[i]);dr/=3072;
+  if(dr>20){state='ready';still=0}else{tmsg('Nächste Karte einlegen.');return}
+ }
  wait++;df<12?still++:still=0;
- if(still>=3||wait>=10){still=0;wait=0;capture()}else tmsg('Halten … (Bewegung '+df.toFixed(1)+')');
+ if(still>=3||wait>=10){still=0;wait=0;ref=g;capture()}else tmsg('Halten … (Bewegung '+df.toFixed(1)+')');
 }
 setInterval(tick,250);
-$('#snap').onclick=()=>{if(!R){msg('Erst „Scan starten“ drücken.');return}if(!busy)capture()};
+$('#snap').onclick=()=>{if(!R){msg('Erst „Scan starten“ drücken.');return}if(!busy){ref=prev;capture()}};
 
 /* Texterkennung */
 const wk={};
