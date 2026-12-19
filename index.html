@@ -36,7 +36,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
 #dbg{display:none}body.dbg #dbg{display:block}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v17</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v18</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -53,7 +53,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
  <div class="row"><button id="exp">CSV exportieren</button><label class="btn">CSV importieren<input id="imp" type="file" accept=".csv,text/csv" hidden></label></div>
  <div id="rows"></div>
 </main>
-<div id="pick" hidden><div class="sheet"><h3 id="ph">Welche Karte?</h3><div id="pc"></div><button id="pm" style="width:100%;margin-bottom:8px">Selbst anlegen</button><button id="px" style="width:100%">Abbrechen</button></div></div>
+<div id="pick" hidden><div class="sheet"><h3 id="ph">Welche Karte?</h3><div id="pc"></div><button id="pq" style="width:100%;margin-bottom:8px">Nummer oder Name eintippen</button><button id="pm" style="width:100%;margin-bottom:8px">Selbst anlegen</button><button id="px" style="width:100%">Abbrechen</button></div></div>
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 const $=s=>document.querySelector(s),API='https://api.tcgdex.net/v2/',v=$('#v');
@@ -232,13 +232,13 @@ $('#last').onclick=async e=>{
 };
 function choose(c){return new Promise(res=>{
  $('#pc').innerHTML=c.map((x,i)=>`<button class="cand" data-i="${i}"><img src="${esc(x.image?x.image+'/low.webp':'')}"><span>${esc(x.name)}<small>${esc(x.set||x.id)} · ${esc(x.localId)}</small></span></button>`).join('');
- $('#pick').hidden=false;$('#ph').textContent=c.length?'Welche Karte?':'Keine Karte gefunden';$('#pm').onclick=async()=>{close();await selfAdd(guess)};
- const close=()=>{$('#pick').hidden=true;$('#pc').onclick=$('#px').onclick=$('#pm').onclick=null;res()};
+ $('#pick').hidden=false;$('#ph').textContent=c.length?'Welche Karte?':'Keine Karte gefunden';$('#pm').onclick=async()=>{close();await selfAdd(guess)};$('#pq').onclick=()=>{close();setTimeout(()=>$('#man').click(),80)};
+ const close=()=>{$('#pick').hidden=true;$('#pc').onclick=$('#px').onclick=$('#pm').onclick=$('#pq').onclick=null;res()};
  $('#pc').onclick=async e=>{const b=e.target.closest('button');if(!b)return;const x=c[+b.dataset.i];close();await add(x)};
  $('#px').onclick=close;
 })}
 $('#man').onclick=async()=>{
- if(busy)return;busy=true;const q=prompt('Name oder Nummer (z. B. 004/102)');if(!q){busy=false;return}
+ if(busy)return;busy=true;const q=prompt('Name oder Nummer (z. B. 004/102)',guess.num||'');if(!q){busy=false;return}
  try{const m=q.match(/(\d{1,3})\s*\/\s*(\d{2,3})/),c=m?await find(+m[1],+m[2]):await byName(q.trim());guess=m?{num:m[1].padStart(3,'0')+'/'+m[2]}:{name:q.trim()};if(!c.length)msg('Nichts gefunden.');await choose(c)}
  catch(e){msg('Fehler: '+e.message)}
  busy=false;
