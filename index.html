@@ -40,13 +40,13 @@ main{padding:12px}
 .id{background:var(--ac);color:#241c00;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v25</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v26</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
  <div id="cam"><video id="v" playsinline muted></video><canvas id="dc"></canvas><button id="rotb" type="button">↻ 0°</button><div id="guide"></div><div id="flash"></div></div>
  <p id="msg">Sprache wählen, dann „Scan starten“.</p>
- <div class="row"><button id="go" class="pri">Scan starten</button><button id="snap">Jetzt scannen</button><button id="man">Manuell suchen</button></div>
+ <div class="row"><button id="go" class="pri">Scan starten</button><button id="snap">Jetzt scannen</button><button id="man">Manuell suchen</button><button id="ph">📷 Foto scannen</button></div>
  <details id="fdet" style="margin:8px 0;color:var(--mu);font-size:13px"><summary>Rahmen anpassen (für den Ständer)</summary>
   <label style="display:block;margin:6px 0">Größe <input type="range" id="fs" min="25" max="100" value="100" style="width:100%"></label>
   <label style="display:block;margin:6px 0">Links / Rechts <input type="range" id="fx" min="-40" max="40" value="0" style="width:100%"></label>
@@ -67,6 +67,7 @@ main{padding:12px}
  <div class="row"><button id="rp">Preise aktualisieren</button></div>
  <div class="row"><button id="exp">CSV exportieren</button><button id="zip">ZIP mit Fotos</button></div>
  <div class="row"><label class="btn">CSV importieren<input id="imp" type="file" accept=".csv,text/csv" hidden></label></div>
+ <input id="sf" type="file" accept="image/*" capture="environment" hidden>
  <input id="pf" type="file" accept="image/*" capture="environment" hidden>
  <div id="rows"></div>
 </main>
@@ -263,8 +264,9 @@ const byName=async(n,num)=>{
  return r.slice(0,12).map(c=>({...c,set:(all.find(s=>s.id===c.id.slice(0,c.id.lastIndexOf('-')))||{}).name||''}));
 };
 
-async function capture(retry){
- busy=true;state='done';if(!retry)grab();msg('Erkenne … (beim ersten Mal dauert es etwas länger)');
+let capOK=false;
+async function capture(retry,keep){
+ busy=true;state='done';if(!retry&&!keep)grab();msg('Erkenne … (beim ersten Mal dauert es etwas länger)');
  try{
   const K=Math.max(1,Math.min(2.5,2400/(R.w*1.24))),fc=cutE(-.08,1.08,1,.08),bc=enh(cutE(.74,1.12,K));fc.style.width='45%';const bd=await ocr(bc,'eng',1,true);let bt=bd.text;
   let nm=lang==='ja'?'':await ocr(cutE(-.06,.15,Math.max(1,Math.min(2,1600/(R.w*1.24)))),lang==='de'?'deu':'eng');const top=nm;let fullDone=false;
@@ -301,13 +303,31 @@ async function capture(retry){
    }
   }
   $('#dbg').replaceChildren(...[fc,bc,nb].filter(Boolean),Object.assign(document.createElement('div'),{textContent:'Unten gelesen: ['+bt.trim().slice(0,60)+'] | Oben: ['+nm.trim().slice(0,60)+'] | Treffer: '+c.length+' ('+c.slice(0,3).map(x=>x.name+' '+(x.sc||0).toFixed(1)).join(', ')+')'}));
-  if(viaNum&&sure)await add(c[0],c,false);
-  else if(c.length)await choose(c);
+  if(viaNum&&sure){capOK=true;await add(c[0],c,false)}
+  else if(c.length){capOK=true;await choose(c)}
   else if(!retry){rot=true;try{await capture(true)}finally{rot=false}}
   else{beep(220);msg('Nicht erkannt. Karte neu legen oder „Manuell suchen“.')}
  }catch(e){beep(220);msg('Fehler: '+e.message)}
  busy=false;
 }
+
+/* Foto-Modus: scharfes Foto mit der normalen iPhone-Kamera */
+$('#ph').onclick=()=>{if(busy)return;$('#sf').value='';$('#sf').click()};
+$('#sf').onchange=async e=>{const f=e.target.files[0];if(!f||busy)return;busy=true;msg('Foto wird gelesen …');
+ const oR=R,url=URL.createObjectURL(f);
+ try{
+  const im=new Image();im.src=url;await im.decode();
+  const sc=Math.min(1,3200/Math.max(im.naturalWidth,im.naturalHeight)),w0=Math.round(im.naturalWidth*sc),h0=Math.round(im.naturalHeight*sc);
+  for(const rd of [0,90,270]){
+   const W=rd%180?h0:w0,H=rd%180?w0:h0;vc.width=W;vc.height=H;
+   vcx.setTransform(1,0,0,1,0,0);vcx.translate(W/2,H/2);vcx.rotate(rd*Math.PI/180);vcx.drawImage(im,-w0/2,-h0/2,w0,h0);
+   R={x:W*.02,y:H*.02,w:W*.96,h:H*.96};capOK=false;busy=false;
+   await capture(false,true);
+   if(capOK)break;
+  }
+ }catch(err){msg('Foto-Fehler: '+err.message)}
+ URL.revokeObjectURL(url);R=oR;busy=false;if(running)relearn();
+};
 
 /* Zur Liste hinzufügen */
 let lastAlt=null,guess={};
