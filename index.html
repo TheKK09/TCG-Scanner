@@ -40,7 +40,7 @@ main{padding:12px}
 .id{background:var(--ac);color:#241c00;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v24</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v25</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -137,8 +137,8 @@ $('#go').onclick=async()=>{
 
 /* Automatische Auslösung: Karte im Bild finden, ruhig und stabil -> scannen */
 const sm=document.createElement('canvas'),sx=sm.getContext('2d',{willReadFrequently:true});
-let wait=0,bg=null,learn=0,acc=null,ref=null,lastBox=null,GW=0,GH=0;
-function relearn(){bg=null;learn=8;acc=null;prev=null;still=0;wait=0;state='ready';ref=null;lastBox=null;boxShown=false;if(R)placeGuide()}
+let wait=0,bg=null,bgT=null,learn=0,acc=null,acc2=null,ref=null,lastBox=null,GW=0,GH=0;
+function relearn(){bg=null;bgT=null;learn=8;acc=null;acc2=null;prev=null;still=0;wait=0;state='ready';ref=null;lastBox=null;boxShown=false;if(R)placeGuide()}
 function smallFrame(){
  const w=v.videoWidth,h=v.videoHeight;if(!w||!h)return null;
  const [W,H]=dims(),gh=256,gw=Math.max(16,Math.round(gh*W/H));
@@ -150,9 +150,11 @@ function diffMask(d){
  const N=GW*GH,gw=GW,gh=GH,rt=[];
  for(let i=0;i<N;i+=9){const b=bg[4*i]*.3+bg[4*i+1]*.59+bg[4*i+2]*.11;if(b>25)rt.push((d[4*i]*.3+d[4*i+1]*.59+d[4*i+2]*.11)/b)}
  rt.sort((a,b)=>a-b);const gain=rt.length?Math.min(1.7,Math.max(.55,rt[rt.length>>1])):1,mk=new Uint8Array(N);
- for(let i=0;i<N;i++){const j=4*i;if((Math.abs(d[j]-bg[j]*gain)+Math.abs(d[j+1]-bg[j+1]*gain)+Math.abs(d[j+2]-bg[j+2]*gain))/3>30)mk[i]=1}
+ for(let i=0;i<N;i++){const j=4*i;if((Math.abs(d[j]-bg[j]*gain)+Math.abs(d[j+1]-bg[j+1]*gain)+Math.abs(d[j+2]-bg[j+2]*gain))/3>bgT[i])mk[i]=1}
+ const w1=gw+1,S=new Int32Array(w1*(gh+1));
+ for(let y=0;y<gh;y++){let rs=0;for(let x=0;x<gw;x++){rs+=mk[y*gw+x];S[(y+1)*w1+x+1]=S[y*w1+x+1]+rs}}
  const o=new Uint8Array(N);
- for(let y=1;y<gh-1;y++)for(let x=1;x<gw-1;x++){const i=y*gw+x;if(!mk[i])continue;if(mk[i-gw-1]+mk[i-gw]+mk[i-gw+1]+mk[i-1]+1+mk[i+1]+mk[i+gw-1]+mk[i+gw]+mk[i+gw+1]>=5)o[i]=1}
+ for(let y=3;y<gh-3;y++)for(let x=3;x<gw-3;x++){const n=S[(y+4)*w1+x+4]-S[(y-3)*w1+x+4]-S[(y+4)*w1+x-3]+S[(y-3)*w1+x-3];if(n>=24)o[y*gw+x]=1}
  return o}
 function detect(d,fx){
  const o=diffMask(d),gw=GW,gh=GH;
@@ -161,13 +163,13 @@ function detect(d,fx){
  for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)if(o[y*gw+x]){rc[y]++;cc[x]++}
  let mr=0,mc=0;for(const n of rc)mr=Math.max(mr,n);for(const n of cc)mc=Math.max(mc,n);
  if(mr<gw*.1||mc<gh*.1)return null;
- const tr=mr*.45,tc=mc*.45;let y0=-1,y1=-1,x0=-1,x1=-1;
+ const tr=mr*.35,tc=mc*.35;let y0=-1,y1=-1,x0=-1,x1=-1;
  for(let y=0;y<gh;y++)if(rc[y]>=tr){if(y0<0)y0=y;y1=y}
  for(let x=0;x<gw;x++)if(cc[x]>=tc){if(x0<0)x0=x;x1=x}
  const bw=x1-x0+1,bh=y1-y0+1;if(bw<gw*.1||bh<gh*.1||bw>gw*.98)return null;
  let c=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)c+=o[y*gw+x];
  const fill=c/(bw*bh),asp=bh/bw;
- if(fill<.45||asp<1.12||asp>1.75)return null;
+ if(fill<.4||asp<1.12||asp>1.75)return null;
  return{x0,y0,x1,y1,fill}}
 function applyBox(b){const sc=dims()[0]/GW,W=dims()[0],H=dims()[1],x=Math.max(0,(b.x0-1)*sc),y=Math.max(0,(b.y0-1)*sc);
  R={x,y,w:Math.min(W-x,(b.x1-b.x0+3)*sc),h:Math.min(H-y,(b.y1-b.y0+3)*sc)};boxShown=true;placeGuide()}
@@ -188,11 +190,14 @@ function tick(){
  prev=l;
  if(learn>0){
   if(df>10){learn=8;acc=null;tmsg('Ablage leer lassen und Handy ruhig halten …');return}
-  if(!acc||acc.length!==d.length)acc=new Float32Array(d.length);
+  if(!acc||acc.length!==d.length){acc=new Float32Array(d.length);acc2=new Float32Array(N)}
   for(let i=0;i<d.length;i++)acc[i]+=d[i];
-  if(--learn===0){bg=acc.map(x=>x/8);acc=null;tmsg('Bereit. Karte einlegen.')}else tmsg('Lerne leeren Untergrund … ('+learn+')');
+  for(let i=0;i<N;i++){const x=.3*d[4*i]+.59*d[4*i+1]+.11*d[4*i+2];acc2[i]+=x*x}
+  if(--learn===0){bg=acc.map(x=>x/8);bgT=new Float32Array(N);
+   for(let i=0;i<N;i++){const ml=.3*bg[4*i]+.59*bg[4*i+1]+.11*bg[4*i+2],sd=Math.sqrt(Math.max(0,acc2[i]/8-ml*ml));bgT[i]=Math.max(14,5*sd)}
+   acc=acc2=null;tmsg('Bereit. Karte einlegen.')}else tmsg('Lerne leeren Untergrund … ('+learn+')');
   return}
- if(!bg)return;
+ if(!bg||!bgT)return;
  if(!auto&&!R)return;
  const box=auto?detect(d):detect(d,manBox());
  if(!box){state='ready';still=0;wait=0;lastBox=null;ref=null;if(auto&&boxShown){boxShown=false;placeGuide()}tmsg('Karte einlegen.');return}
@@ -200,7 +205,7 @@ function tick(){
  if(state==='done'){if(sameCard(l,box)){tmsg('Nächste Karte einlegen.');return}state='ready';still=0;wait=0;lastBox=null}
  const st=lastBox&&Math.abs(box.x0-lastBox.x0)<=2&&Math.abs(box.y0-lastBox.y0)<=2&&Math.abs(box.x1-lastBox.x1)<=2&&Math.abs(box.y1-lastBox.y1)<=2&&df<14;
  lastBox=box;wait++;st?still++:still=0;
- if(still>=3||wait>=14){still=0;wait=0;ref={l,b:box};capture()}else tmsg('Karte erkannt – halten … ('+(box.x1-box.x0+1)+'×'+(box.y1-box.y0+1)+' Raster)');
+ if(still>=3){still=0;wait=0;ref={l,b:box};capture()}else tmsg('Karte erkannt – halten … ('+(box.x1-box.x0+1)+'×'+(box.y1-box.y0+1)+' Raster)');
 }
 setInterval(tick,250);
 $('#snap').onclick=()=>{if(!R||!running){msg('Erst „Scan starten“ drücken.');return}if(busy)return;
