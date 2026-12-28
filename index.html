@@ -40,7 +40,7 @@ main{padding:12px}
 .id{background:var(--ac);color:#241c00;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v23</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v24</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -51,6 +51,7 @@ main{padding:12px}
   <label style="display:block;margin:6px 0">Größe <input type="range" id="fs" min="25" max="100" value="100" style="width:100%"></label>
   <label style="display:block;margin:6px 0">Links / Rechts <input type="range" id="fx" min="-40" max="40" value="0" style="width:100%"></label>
   <label style="display:block;margin:6px 0">Oben / Unten <input type="range" id="fy" min="-40" max="40" value="0" style="width:100%"></label>
+  <label style="display:block;margin:6px 0;color:var(--tx)"><input type="checkbox" id="auto"> Karte automatisch finden (Rahmen folgt der Karte)</label>
   <label style="display:block;margin:6px 0">Kamera (Objektiv) <select id="cs" style="width:100%"><option>erst „Scan starten“ drücken</option></select></label>
   <button id="fp" type="button" style="width:100%">Ständer-Voreinstellung</button>
  </details>
@@ -94,6 +95,7 @@ const beep=f=>{try{ac.resume();const o=ac.createOscillator(),g=ac.createGain();o
 const flash=()=>{const f=$('#flash');f.classList.add('f');setTimeout(()=>f.classList.remove('f'),60)};
 
 /* Kamera */
+let auto=localStorage.getItem('auto')!=='0',boxShown=false;
 let FR={s:100,x:0,y:0};try{FR=Object.assign(FR,JSON.parse(localStorage.getItem('frame')||'{}'))}catch(e){}
 let VR=+localStorage.getItem('vrot')||0;
 const dc=$('#dc'),dcx=dc.getContext('2d'),vc=document.createElement('canvas'),vcx=vc.getContext('2d');
@@ -106,13 +108,15 @@ function drawLoop(t){requestAnimationFrame(drawLoop);if(t-lastD<60||!v.videoWidt
  dcx.setTransform(1,0,0,1,0,0);dcx.translate(cw/2,480);dcx.rotate(VR*Math.PI/180);dcx.scale(sc,sc);dcx.drawImage(v,-w/2,-h/2)}
 requestAnimationFrame(drawLoop);
 $('#rotb').textContent='↻ '+VR+'°';
+function placeGuide(){const [W,H]=dims(),g=$('#guide').style;if(!R||!W)return;g.display=(auto&&!boxShown)?'none':'';g.left=R.x/W*100+'%';g.top=R.y/H*100+'%';g.width=R.w/W*100+'%';g.height=R.h/H*100+'%'}
 function setRect(){const [W,H]=dims();if(!W||!H)return;let h=H*.82,w=h*63/88;if(w>W*.92){w=W*.92;h=w*88/63}
  const sc=FR.s/100;w*=sc;h*=sc;
- R={x:Math.max(0,Math.min(W-w,(W-w)/2+FR.x/100*W)),y:Math.max(0,Math.min(H-h,(H-h)/2+FR.y/100*H)),w,h};const g=$('#guide').style;g.left=R.x/W*100+'%';g.top=R.y/H*100+'%';g.width=R.w/W*100+'%';g.height=R.h/H*100+'%';$('#res').textContent='Video '+v.videoWidth+'×'+v.videoHeight+' · gedreht '+VR+'° · Rahmen '+Math.round(w)+'×'+Math.round(h)+' px'+(Math.max(W,H)<2500?' · nur Full-HD: Nummer evtl. zu klein':'')}
+ R={x:Math.max(0,Math.min(W-w,(W-w)/2+FR.x/100*W)),y:Math.max(0,Math.min(H-h,(H-h)/2+FR.y/100*H)),w,h};placeGuide();$('#res').textContent='Video '+v.videoWidth+'×'+v.videoHeight+' · gedreht '+VR+'° · Rahmen '+Math.round(w)+'×'+Math.round(h)+' px'+(Math.max(W,H)<2500?' · nur Full-HD: Nummer evtl. zu klein':'')}
 const frameUI=()=>{$('#fs').value=FR.s;$('#fx').value=FR.x;$('#fy').value=FR.y};
 const frameSet=()=>{localStorage.setItem('frame',JSON.stringify(FR));if(v.videoWidth)setRect();};
-$('#rotb').onclick=()=>{VR=(VR+90)%360;localStorage.setItem('vrot',VR);$('#rotb').textContent='↻ '+VR+'°';if(v.videoWidth){setRect();if(running){bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;state='ready'}}msg('Bild gedreht ('+VR+'°). Karte leer lassen, die App lernt den Untergrund neu.')};
+$('#rotb').onclick=()=>{VR=(VR+90)%360;localStorage.setItem('vrot',VR);$('#rotb').textContent='↻ '+VR+'°';if(v.videoWidth){setRect();if(running)relearn()}msg('Bild gedreht ('+VR+'°). Karte leer lassen, die App lernt den Untergrund neu.')};
 frameUI();
+$('#auto').checked=auto;$('#auto').onchange=e=>{auto=e.target.checked;localStorage.setItem('auto',auto?'1':'0');boxShown=false;if(v.videoWidth)setRect();if(running)relearn()};
 [['fs','s'],['fx','x'],['fy','y']].forEach(([id,k])=>{$('#'+id).oninput=e=>{FR[k]=+e.target.value;frameSet()}});
 $('#fp').onclick=()=>{FR.s=dims()[1]>dims()[0]?45:65;FR.x=0;FR.y=0;frameUI();frameSet();msg('Voreinstellung gesetzt. Karte einlegen und Rahmen mit den Reglern auf die Karte schieben.')};
 async function fillCams(){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),cur=v.srcObject&&v.srcObject.getVideoTracks()[0].getSettings().deviceId;$('#cs').innerHTML=ds.map(d=>`<option value="${esc(d.deviceId)}"${d.deviceId===cur?' selected':''}>${esc(d.label||'Kamera')}</option>`).join('')}catch(e){}}
@@ -121,46 +125,87 @@ let adjusting=false;const fdet=$('#fdet');
 fdet.ontoggle=()=>{
  if(fdet.open){adjusting=true;msg('Karte auflegen und Rahmen einstellen. Danach das Menü zuklappen.')}
  else{msg('Karte jetzt wegnehmen. In 4 Sekunden lernt die App den leeren Untergrund.');
-  setTimeout(()=>{if(fdet.open)return;adjusting=false;bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;state='ready'},4000)}
+  setTimeout(()=>{if(fdet.open)return;adjusting=false;relearn()},4000)}
 };
 $('#go').onclick=async()=>{
  if(running){running=false;$('#go').textContent='Scan starten';msg('Pausiert');return}
  try{ac=ac||new AudioContext()}catch(e){}
  try{if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{...(localStorage.getItem('cam')?{deviceId:{exact:localStorage.getItem('cam')}}:{facingMode:{ideal:'environment'}}),width:{ideal:3840},height:{ideal:2160}},audio:false});await v.play();fillCams();try{await v.srcObject.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}setRect();try{await navigator.wakeLock.request('screen')}catch(e){}}}
  catch(e){localStorage.removeItem('cam');msg('Kamera nicht verfügbar: '+e.message+' – Auswahl zurückgesetzt, bitte erneut starten.');return}
- running=true;state='ready';bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;$('#go').textContent='Pause';msg('Unterlage leer lassen – lerne Hintergrund …');
+ running=true;relearn();$('#go').textContent='Pause';msg('Unterlage leer lassen – lerne Hintergrund …');
 };
 
-/* Automatische Auslösung: Karte im Rahmen + ruhiges Bild */
-const sm=document.createElement('canvas');sm.width=48;sm.height=64;const sx=sm.getContext('2d',{willReadFrequently:true});
-let wait=0,bg=null,learn=0,acc=new Float32Array(3072),ref=null;
+/* Automatische Auslösung: Karte im Bild finden, ruhig und stabil -> scannen */
+const sm=document.createElement('canvas'),sx=sm.getContext('2d',{willReadFrequently:true});
+let wait=0,bg=null,learn=0,acc=null,ref=null,lastBox=null,GW=0,GH=0;
+function relearn(){bg=null;learn=8;acc=null;prev=null;still=0;wait=0;state='ready';ref=null;lastBox=null;boxShown=false;if(R)placeGuide()}
+function smallFrame(){
+ const w=v.videoWidth,h=v.videoHeight;if(!w||!h)return null;
+ const [W,H]=dims(),gh=256,gw=Math.max(16,Math.round(gh*W/H));
+ if(sm.width!==gw||sm.height!==gh){sm.width=gw;sm.height=gh;GW=gw;GH=gh;bg=null;learn=8;acc=null;prev=null;ref=null;lastBox=null}
+ sx.setTransform(1,0,0,1,0,0);sx.translate(gw/2,gh/2);sx.rotate(VR*Math.PI/180);sx.scale(gw/W,gh/H);sx.drawImage(v,-w/2,-h/2);
+ return sx.getImageData(0,0,gw,gh).data}
+function lumOf(d){const N=GW*GH,l=new Float32Array(N);let m=0;for(let i=0;i<N;i++){const x=.3*d[4*i]+.59*d[4*i+1]+.11*d[4*i+2];l[i]=x;m+=x}m/=N;for(let i=0;i<N;i++)l[i]-=m;return l}
+function diffMask(d){
+ const N=GW*GH,gw=GW,gh=GH,rt=[];
+ for(let i=0;i<N;i+=9){const b=bg[4*i]*.3+bg[4*i+1]*.59+bg[4*i+2]*.11;if(b>25)rt.push((d[4*i]*.3+d[4*i+1]*.59+d[4*i+2]*.11)/b)}
+ rt.sort((a,b)=>a-b);const gain=rt.length?Math.min(1.7,Math.max(.55,rt[rt.length>>1])):1,mk=new Uint8Array(N);
+ for(let i=0;i<N;i++){const j=4*i;if((Math.abs(d[j]-bg[j]*gain)+Math.abs(d[j+1]-bg[j+1]*gain)+Math.abs(d[j+2]-bg[j+2]*gain))/3>30)mk[i]=1}
+ const o=new Uint8Array(N);
+ for(let y=1;y<gh-1;y++)for(let x=1;x<gw-1;x++){const i=y*gw+x;if(!mk[i])continue;if(mk[i-gw-1]+mk[i-gw]+mk[i-gw+1]+mk[i-1]+1+mk[i+1]+mk[i+gw-1]+mk[i+gw]+mk[i+gw+1]>=5)o[i]=1}
+ return o}
+function detect(d,fx){
+ const o=diffMask(d),gw=GW,gh=GH;
+ if(fx){let c=0,t=0;for(let y=fx.y0;y<=fx.y1;y++)for(let x=fx.x0;x<=fx.x1;x++){t++;c+=o[y*gw+x]}return t&&c/t>=.3?{...fx,fill:c/t}:null}
+ const rc=new Uint16Array(gh),cc=new Uint16Array(gw);
+ for(let y=0;y<gh;y++)for(let x=0;x<gw;x++)if(o[y*gw+x]){rc[y]++;cc[x]++}
+ let mr=0,mc=0;for(const n of rc)mr=Math.max(mr,n);for(const n of cc)mc=Math.max(mc,n);
+ if(mr<gw*.1||mc<gh*.1)return null;
+ const tr=mr*.45,tc=mc*.45;let y0=-1,y1=-1,x0=-1,x1=-1;
+ for(let y=0;y<gh;y++)if(rc[y]>=tr){if(y0<0)y0=y;y1=y}
+ for(let x=0;x<gw;x++)if(cc[x]>=tc){if(x0<0)x0=x;x1=x}
+ const bw=x1-x0+1,bh=y1-y0+1;if(bw<gw*.1||bh<gh*.1||bw>gw*.98)return null;
+ let c=0;for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)c+=o[y*gw+x];
+ const fill=c/(bw*bh),asp=bh/bw;
+ if(fill<.45||asp<1.12||asp>1.75)return null;
+ return{x0,y0,x1,y1,fill}}
+function applyBox(b){const sc=dims()[0]/GW,W=dims()[0],H=dims()[1],x=Math.max(0,(b.x0-1)*sc),y=Math.max(0,(b.y0-1)*sc);
+ R={x,y,w:Math.min(W-x,(b.x1-b.x0+3)*sc),h:Math.min(H-y,(b.y1-b.y0+3)*sc)};boxShown=true;placeGuide()}
+const manBox=()=>{const sc=dims()[0]/GW;return{x0:Math.max(0,Math.floor(R.x/sc)),y0:Math.max(0,Math.floor(R.y/sc)),x1:Math.min(GW-1,Math.floor((R.x+R.w)/sc)),y1:Math.min(GH-1,Math.floor((R.y+R.h)/sc))}};
+function sameCard(l,b){
+ if(!ref)return false;const r0=ref;
+ if(b&&r0.b&&(Math.abs((b.x0+b.x1)-(r0.b.x0+r0.b.x1))>6||Math.abs((b.y0+b.y1)-(r0.b.y0+r0.b.y1))>6||Math.abs((b.x1-b.x0)-(r0.b.x1-r0.b.x0))>4||Math.abs((b.y1-b.y0)-(r0.b.y1-r0.b.y0))>5))return false;
+ const bb=b||r0.b;if(!bb)return true;let s=0,n=0;
+ for(let y=bb.y0;y<=bb.y1;y++)for(let x=bb.x0;x<=bb.x1;x++){const i=y*GW+x;s+=Math.abs(l[i]-r0.l[i]);n++}
+ return n?s/n<9:true}
+function snapRef(){const d=smallFrame();if(!d||!bg)return false;const b=auto?detect(d):detect(d,manBox());if(!b)return false;ref={l:lumOf(d),b};state='done';return true}
 function tick(){
  if(!running||busy||!R)return;
  if(adjusting){tmsg('Menü offen – Scan pausiert. Menü zuklappen, Karte wegnehmen.');return}
- if(!grab())return;
- sx.drawImage(vc,R.x,R.y,R.w,R.h,0,0,48,64);
- const d=sx.getImageData(0,0,48,64).data,g=new Float32Array(3072);let m=0;
- for(let i=0;i<3072;i++){g[i]=.3*d[4*i]+.59*d[4*i+1]+.11*d[4*i+2];m+=g[i]}
- m/=3072;let df=0;
- for(let i=0;i<3072;i++){g[i]-=m;if(prev)df+=Math.abs(g[i]-prev[i])}
- df=prev?df/3072:99;prev=g;
+ const d=smallFrame();if(!d)return;
+ const N=GW*GH,l=lumOf(d);let df=0;
+ if(prev&&prev.length===N){for(let i=0;i<N;i++)df+=Math.abs(l[i]-prev[i]);df/=N}else df=99;
+ prev=l;
  if(learn>0){
-  if(df>12){learn=8;acc.fill(0);tmsg('Unterlage leer lassen …');return}
-  for(let i=0;i<3072;i++)acc[i]+=g[i];
-  if(--learn===0){bg=acc.map(x=>x/8);tmsg('Bereit. Karte einlegen.')}
-  return;
- }
- let bd=0;for(let i=0;i<3072;i++)bd+=Math.abs(g[i]-bg[i]);bd/=3072;
- if(bd<12){state='ready';still=0;wait=0;tmsg('Karte in den Rahmen legen. (Abweichung '+bd.toFixed(0)+')');return}
- if(state==='done'&&ref){
-  let dr=0;for(let i=0;i<3072;i++)dr+=Math.abs(g[i]-ref[i]);dr/=3072;
-  if(dr>20){state='ready';still=0}else{tmsg('Nächste Karte einlegen.');return}
- }
- wait++;df<12?still++:still=0;
- if(still>=3||wait>=10){still=0;wait=0;ref=g;capture()}else tmsg('Halten … (Bewegung '+df.toFixed(1)+')');
+  if(df>10){learn=8;acc=null;tmsg('Ablage leer lassen und Handy ruhig halten …');return}
+  if(!acc||acc.length!==d.length)acc=new Float32Array(d.length);
+  for(let i=0;i<d.length;i++)acc[i]+=d[i];
+  if(--learn===0){bg=acc.map(x=>x/8);acc=null;tmsg('Bereit. Karte einlegen.')}else tmsg('Lerne leeren Untergrund … ('+learn+')');
+  return}
+ if(!bg)return;
+ if(!auto&&!R)return;
+ const box=auto?detect(d):detect(d,manBox());
+ if(!box){state='ready';still=0;wait=0;lastBox=null;ref=null;if(auto&&boxShown){boxShown=false;placeGuide()}tmsg('Karte einlegen.');return}
+ if(auto)applyBox(box);
+ if(state==='done'){if(sameCard(l,box)){tmsg('Nächste Karte einlegen.');return}state='ready';still=0;wait=0;lastBox=null}
+ const st=lastBox&&Math.abs(box.x0-lastBox.x0)<=2&&Math.abs(box.y0-lastBox.y0)<=2&&Math.abs(box.x1-lastBox.x1)<=2&&Math.abs(box.y1-lastBox.y1)<=2&&df<14;
+ lastBox=box;wait++;st?still++:still=0;
+ if(still>=3||wait>=14){still=0;wait=0;ref={l,b:box};capture()}else tmsg('Karte erkannt – halten … ('+(box.x1-box.x0+1)+'×'+(box.y1-box.y0+1)+' Raster)');
 }
 setInterval(tick,250);
-$('#snap').onclick=()=>{if(!R){msg('Erst „Scan starten“ drücken.');return}if(!busy){ref=prev;capture()}};
+$('#snap').onclick=()=>{if(!R||!running){msg('Erst „Scan starten“ drücken.');return}if(busy)return;
+ if(bg){const d=smallFrame(),b=d&&(auto?detect(d):detect(d,manBox()));if(!b){msg('Keine Karte erkannt. Ablage leer? Dann Karte einlegen. Sonst Pause und wieder „Scan starten“ (lernt den Untergrund neu).');return}if(auto)applyBox(b);ref={l:lumOf(d),b}}
+ capture()};
 
 /* Texterkennung */
 const wk={};
@@ -309,7 +354,7 @@ $('#man').onclick=async()=>{
  if(busy)return;busy=true;const q=prompt('Name oder Nummer (z. B. 004/102)',guess.num||'');if(!q){busy=false;return}
  try{const m=q.match(/(\d{1,3})\s*\/\s*(\d{2,3})/),c=m?await find(+m[1],+m[2]):await byName(q.trim());guess=m?{num:m[1].padStart(3,'0')+'/'+m[2]}:{name:q.trim()};if(!c.length)msg('Nichts gefunden.');await choose(c)}
  catch(e){msg('Fehler: '+e.message)}
- busy=false;
+ busy=false;snapRef();
 };
 
 /* Liste */
