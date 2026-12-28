@@ -16,7 +16,9 @@ button,select,.btn{background:var(--pn);color:var(--tx);border:1px solid var(--l
 button.on,.pri{background:var(--ac);color:#241c00;border-color:var(--ac);font-weight:600}
 main{padding:12px}
 #cam{position:relative;width:max-content;max-width:100%;margin:0 auto;line-height:0}
-video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#000}
+#v{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+#dc{display:block;width:auto;height:auto;max-width:100%;max-height:56vh;border-radius:14px;background:#000}
+#rotb{position:absolute;top:8px;right:8px;z-index:3;padding:7px 11px;background:#000a;line-height:1.2}
 #guide{position:absolute;border:2px dashed var(--ac);border-radius:10px;pointer-events:none}
 #flash{position:absolute;inset:0;border-radius:14px;background:var(--ac);opacity:0;pointer-events:none;transition:opacity .4s}
 #flash.f{opacity:.5;transition:none}
@@ -38,11 +40,11 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
 .id{background:var(--ac);color:#241c00;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v22</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v23</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
- <div id="cam"><video id="v" playsinline muted></video><div id="guide"></div><div id="flash"></div></div>
+ <div id="cam"><video id="v" playsinline muted></video><canvas id="dc"></canvas><button id="rotb" type="button">↻ 0°</button><div id="guide"></div><div id="flash"></div></div>
  <p id="msg">Sprache wählen, dann „Scan starten“.</p>
  <div class="row"><button id="go" class="pri">Scan starten</button><button id="snap">Jetzt scannen</button><button id="man">Manuell suchen</button></div>
  <details id="fdet" style="margin:8px 0;color:var(--mu);font-size:13px"><summary>Rahmen anpassen (für den Ständer)</summary>
@@ -93,14 +95,26 @@ const flash=()=>{const f=$('#flash');f.classList.add('f');setTimeout(()=>f.class
 
 /* Kamera */
 let FR={s:100,x:0,y:0};try{FR=Object.assign(FR,JSON.parse(localStorage.getItem('frame')||'{}'))}catch(e){}
-function setRect(){const W=v.videoWidth,H=v.videoHeight;if(!W||!H)return;let h=H*.82,w=h*63/88;if(w>W*.92){w=W*.92;h=w*88/63}
+let VR=+localStorage.getItem('vrot')||0;
+const dc=$('#dc'),dcx=dc.getContext('2d'),vc=document.createElement('canvas'),vcx=vc.getContext('2d');
+const dims=()=>{const w=v.videoWidth,h=v.videoHeight;return VR%180?[h,w]:[w,h]};
+function grab(){const w=v.videoWidth,h=v.videoHeight;if(!w||!h)return false;const [W,H]=dims();if(vc.width!==W||vc.height!==H){vc.width=W;vc.height=H}
+ vcx.setTransform(1,0,0,1,0,0);vcx.translate(W/2,H/2);vcx.rotate(VR*Math.PI/180);vcx.drawImage(v,-w/2,-h/2);return true}
+let lastD=0;
+function drawLoop(t){requestAnimationFrame(drawLoop);if(t-lastD<60||!v.videoWidth||!v.srcObject)return;lastD=t;
+ const w=v.videoWidth,h=v.videoHeight,[W,H]=dims(),sc=960/H,cw=Math.round(W*sc);if(dc.width!==cw||dc.height!==960){dc.width=cw;dc.height=960}
+ dcx.setTransform(1,0,0,1,0,0);dcx.translate(cw/2,480);dcx.rotate(VR*Math.PI/180);dcx.scale(sc,sc);dcx.drawImage(v,-w/2,-h/2)}
+requestAnimationFrame(drawLoop);
+$('#rotb').textContent='↻ '+VR+'°';
+function setRect(){const [W,H]=dims();if(!W||!H)return;let h=H*.82,w=h*63/88;if(w>W*.92){w=W*.92;h=w*88/63}
  const sc=FR.s/100;w*=sc;h*=sc;
- R={x:Math.max(0,Math.min(W-w,(W-w)/2+FR.x/100*W)),y:Math.max(0,Math.min(H-h,(H-h)/2+FR.y/100*H)),w,h};const g=$('#guide').style;g.left=R.x/W*100+'%';g.top=R.y/H*100+'%';g.width=R.w/W*100+'%';g.height=R.h/H*100+'%';$('#res').textContent='Video '+W+'×'+H+' · Rahmen '+Math.round(w)+'×'+Math.round(h)+' px'+(Math.max(W,H)<2500?' · nur Full-HD: Nummer evtl. zu klein':'')}
+ R={x:Math.max(0,Math.min(W-w,(W-w)/2+FR.x/100*W)),y:Math.max(0,Math.min(H-h,(H-h)/2+FR.y/100*H)),w,h};const g=$('#guide').style;g.left=R.x/W*100+'%';g.top=R.y/H*100+'%';g.width=R.w/W*100+'%';g.height=R.h/H*100+'%';$('#res').textContent='Video '+v.videoWidth+'×'+v.videoHeight+' · gedreht '+VR+'° · Rahmen '+Math.round(w)+'×'+Math.round(h)+' px'+(Math.max(W,H)<2500?' · nur Full-HD: Nummer evtl. zu klein':'')}
 const frameUI=()=>{$('#fs').value=FR.s;$('#fx').value=FR.x;$('#fy').value=FR.y};
 const frameSet=()=>{localStorage.setItem('frame',JSON.stringify(FR));if(v.videoWidth)setRect();};
+$('#rotb').onclick=()=>{VR=(VR+90)%360;localStorage.setItem('vrot',VR);$('#rotb').textContent='↻ '+VR+'°';if(v.videoWidth){setRect();if(running){bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;state='ready'}}msg('Bild gedreht ('+VR+'°). Karte leer lassen, die App lernt den Untergrund neu.')};
 frameUI();
 [['fs','s'],['fx','x'],['fy','y']].forEach(([id,k])=>{$('#'+id).oninput=e=>{FR[k]=+e.target.value;frameSet()}});
-$('#fp').onclick=()=>{FR.s=v.videoHeight>v.videoWidth?45:65;FR.x=0;FR.y=0;frameUI();frameSet();msg('Voreinstellung gesetzt. Karte einlegen und Rahmen mit den Reglern auf die Karte schieben.')};
+$('#fp').onclick=()=>{FR.s=dims()[1]>dims()[0]?45:65;FR.x=0;FR.y=0;frameUI();frameSet();msg('Voreinstellung gesetzt. Karte einlegen und Rahmen mit den Reglern auf die Karte schieben.')};
 async function fillCams(){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),cur=v.srcObject&&v.srcObject.getVideoTracks()[0].getSettings().deviceId;$('#cs').innerHTML=ds.map(d=>`<option value="${esc(d.deviceId)}"${d.deviceId===cur?' selected':''}>${esc(d.label||'Kamera')}</option>`).join('')}catch(e){}}
 $('#cs').onchange=()=>{localStorage.setItem('cam',$('#cs').value);stopCam();$('#go').click()};
 let adjusting=false;const fdet=$('#fdet');
@@ -121,8 +135,10 @@ $('#go').onclick=async()=>{
 const sm=document.createElement('canvas');sm.width=48;sm.height=64;const sx=sm.getContext('2d',{willReadFrequently:true});
 let wait=0,bg=null,learn=0,acc=new Float32Array(3072),ref=null;
 function tick(){
- if(!running||busy||!R||adjusting)return;
- sx.drawImage(v,R.x,R.y,R.w,R.h,0,0,48,64);
+ if(!running||busy||!R)return;
+ if(adjusting){tmsg('Menü offen – Scan pausiert. Menü zuklappen, Karte wegnehmen.');return}
+ if(!grab())return;
+ sx.drawImage(vc,R.x,R.y,R.w,R.h,0,0,48,64);
  const d=sx.getImageData(0,0,48,64).data,g=new Float32Array(3072);let m=0;
  for(let i=0;i<3072;i++){g[i]=.3*d[4*i]+.59*d[4*i+1]+.11*d[4*i+2];m+=g[i]}
  m/=3072;let df=0;
@@ -150,10 +166,10 @@ $('#snap').onclick=()=>{if(!R){msg('Erst „Scan starten“ drücken.');return}i
 const wk={};
 const ocr=async(c,l,mode,raw)=>{const k=l+(mode||'');wk[k]=wk[k]||Tesseract.createWorker(l);const w=await wk[k];await w.setParameters(mode===1?{tessedit_pageseg_mode:'11',tessedit_char_whitelist:'0123456789/ ABCDEFGHIJKLMNOPQRSTUVWXYZ'}:mode===3?{tessedit_pageseg_mode:'7',tessedit_char_whitelist:'0123456789/'}:mode===4?{tessedit_pageseg_mode:'11',tessedit_char_whitelist:'0123456789/'}:{tessedit_pageseg_mode:mode===2?'11':'6'});const d=(await w.recognize(c)).data;return raw?d:d.text};
 const NUM=/(\d{1,3})\s*\/\s*(\d{1,3})/;
-const cut=(fy,fh,k=1)=>{const c=document.createElement('canvas');c.width=R.w*k;c.height=R.h*fh*k;c.getContext('2d').drawImage(v,R.x,R.y+R.h*fy,R.w,R.h*fh,0,0,c.width,c.height);return c};
+const cut=(fy,fh,k=1)=>{const c=document.createElement('canvas');c.width=R.w*k;c.height=R.h*fh*k;c.getContext('2d').drawImage(vc,R.x,R.y+R.h*fy,R.w,R.h*fh,0,0,c.width,c.height);return c};
 let rot=false;
 const cutE=(f0,f1,k=1,fx=.12,wr=1)=>{
- const W=v.videoWidth,H=v.videoHeight;
+ const W=vc.width,H=vc.height;
  if(rot)[f0,f1]=[1-f1,1-f0];
  let x0=R.x-R.w*fx,x1=R.x+R.w*(wr+fx);
  if(rot){const cx=R.x+R.w/2,a=2*cx-x1,b=2*cx-x0;x0=a;x1=b}
@@ -161,7 +177,7 @@ const cutE=(f0,f1,k=1,fx=.12,wr=1)=>{
  const y0=Math.max(0,R.y+R.h*f0),y1=Math.min(H,R.y+R.h*f1),c=document.createElement('canvas');
  c.width=(x1-x0)*k;c.height=(y1-y0)*k;
  const x=c.getContext('2d');if(rot){x.translate(c.width,c.height);x.rotate(Math.PI)}
- x.drawImage(v,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);return c};
+ x.drawImage(vc,x0,y0,x1-x0,y1-y0,0,0,c.width,c.height);return c};
 const enh=(c,flip)=>{const x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height),a=d.data;let m=0;for(let i=0;i<a.length;i+=4)m+=.3*a[i]+.59*a[i+1]+.11*a[i+2];m/=a.length/4;const inv=(m<120)!==!!flip;for(let i=0;i<a.length;i+=4){let g=Math.max(0,Math.min(255,(.3*a[i]+.59*a[i+1]+.11*a[i+2]-m)*2.2+128));if(inv)g=255-g;a[i]=a[i+1]=a[i+2]=g}x.putImageData(d,0,0);return c};
 
 /* Ähnlichkeit Name <-> OCR-Text */
@@ -198,7 +214,7 @@ const byName=async(n,num)=>{
 };
 
 async function capture(retry){
- busy=true;state='done';msg('Erkenne … (beim ersten Mal dauert es etwas länger)');
+ busy=true;state='done';if(!retry)grab();msg('Erkenne … (beim ersten Mal dauert es etwas länger)');
  try{
   const K=Math.max(1,Math.min(2.5,2400/(R.w*1.24))),fc=cutE(-.08,1.08,1,.08),bc=enh(cutE(.74,1.12,K));fc.style.width='45%';const bd=await ocr(bc,'eng',1,true);let bt=bd.text;
   let nm=lang==='ja'?'':await ocr(cutE(-.06,.15,Math.max(1,Math.min(2,1600/(R.w*1.24)))),lang==='de'?'deu':'eng');const top=nm;let fullDone=false;
