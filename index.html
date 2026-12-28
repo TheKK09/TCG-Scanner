@@ -38,7 +38,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
 .id{background:var(--ac);color:#241c00;border-radius:6px;padding:0 6px;font-size:12px;font-weight:700}
 [hidden]{display:none!important}
 </style></head><body>
-<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v21</small></b>
+<header><b>TCG Scanner <small style="color:var(--mu);font-weight:400">v22</small></b>
 <select id="lang"><option value="de">DE</option><option value="en">EN</option><option value="ja">JP</option></select>
 <nav><button id="t1" class="on">Scan</button><button id="t2">Liste <span id="cnt"></span></button></nav></header>
 <main id="scan">
@@ -49,6 +49,7 @@ video{display:block;height:56vh;max-width:100%;border-radius:14px;background:#00
   <label style="display:block;margin:6px 0">Größe <input type="range" id="fs" min="25" max="100" value="100" style="width:100%"></label>
   <label style="display:block;margin:6px 0">Links / Rechts <input type="range" id="fx" min="-40" max="40" value="0" style="width:100%"></label>
   <label style="display:block;margin:6px 0">Oben / Unten <input type="range" id="fy" min="-40" max="40" value="0" style="width:100%"></label>
+  <label style="display:block;margin:6px 0">Kamera (Objektiv) <select id="cs" style="width:100%"><option>erst „Scan starten“ drücken</option></select></label>
   <button id="fp" type="button" style="width:100%">Ständer-Voreinstellung</button>
  </details>
  <label style="display:block;color:var(--mu);font-size:13px;margin:6px 0"><input type="checkbox" id="dbgt"> Fehlersuche anzeigen</label>
@@ -100,6 +101,8 @@ const frameSet=()=>{localStorage.setItem('frame',JSON.stringify(FR));if(v.videoW
 frameUI();
 [['fs','s'],['fx','x'],['fy','y']].forEach(([id,k])=>{$('#'+id).oninput=e=>{FR[k]=+e.target.value;frameSet()}});
 $('#fp').onclick=()=>{FR.s=v.videoHeight>v.videoWidth?45:65;FR.x=0;FR.y=0;frameUI();frameSet();msg('Voreinstellung gesetzt. Karte einlegen und Rahmen mit den Reglern auf die Karte schieben.')};
+async function fillCams(){try{const ds=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput'),cur=v.srcObject&&v.srcObject.getVideoTracks()[0].getSettings().deviceId;$('#cs').innerHTML=ds.map(d=>`<option value="${esc(d.deviceId)}"${d.deviceId===cur?' selected':''}>${esc(d.label||'Kamera')}</option>`).join('')}catch(e){}}
+$('#cs').onchange=()=>{localStorage.setItem('cam',$('#cs').value);stopCam();$('#go').click()};
 let adjusting=false;const fdet=$('#fdet');
 fdet.ontoggle=()=>{
  if(fdet.open){adjusting=true;msg('Karte auflegen und Rahmen einstellen. Danach das Menü zuklappen.')}
@@ -109,8 +112,8 @@ fdet.ontoggle=()=>{
 $('#go').onclick=async()=>{
  if(running){running=false;$('#go').textContent='Scan starten';msg('Pausiert');return}
  try{ac=ac||new AudioContext()}catch(e){}
- try{if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:3840},height:{ideal:2160}},audio:false});await v.play();try{await v.srcObject.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}setRect();try{await navigator.wakeLock.request('screen')}catch(e){}}}
- catch(e){msg('Kamera nicht verfügbar: '+e.message);return}
+ try{if(!v.srcObject){v.srcObject=await navigator.mediaDevices.getUserMedia({video:{...(localStorage.getItem('cam')?{deviceId:{exact:localStorage.getItem('cam')}}:{facingMode:{ideal:'environment'}}),width:{ideal:3840},height:{ideal:2160}},audio:false});await v.play();fillCams();try{await v.srcObject.getVideoTracks()[0].applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}setRect();try{await navigator.wakeLock.request('screen')}catch(e){}}}
+ catch(e){localStorage.removeItem('cam');msg('Kamera nicht verfügbar: '+e.message+' – Auswahl zurückgesetzt, bitte erneut starten.');return}
  running=true;state='ready';bg=null;learn=8;acc.fill(0);prev=null;still=0;wait=0;$('#go').textContent='Pause';msg('Unterlage leer lassen – lerne Hintergrund …');
 };
 
